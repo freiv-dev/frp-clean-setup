@@ -1,5 +1,7 @@
 # frp-clean-setup
 
+English | [Русский](README.ru.md)
+
 **Clean from-scratch deployment of a Gateway (`Nginx stream` + `frps`) and Worker (service auto-detection + `frpc`) on two fresh Debian / Ubuntu servers.**
 
 Unlike `frp-easy` (which targets existing infrastructure), this toolset is designed to bootstrap everything from scratch on two clean VPS instances:
