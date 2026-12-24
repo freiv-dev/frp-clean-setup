@@ -70,3 +70,10 @@ Paste the snippet printed by `setup-worker.sh` into the `stream { ... }` section
 * `BIND_PORT` — `frps` TCP port (default: `2083`).
 * `QUIC_BIND_PORT` — `frps` QUIC UDP port (default: `443`).
 * `AUTH_TOKEN` — custom auth token instead of auto-generation on Gateway.
+
+## Support
+
+If these scripts saved you an evening of debugging, you can support the project:
+
+* **TON / USDT (TON network):** `UQCSeJuuv2aB3n6MWZhC9USzPZbLnbyqAfcpXCulJegTFqCB`
+* **USDT (TRC20):** `TDdCBzxCBJFmnPZuTbLb5CJ3TVop6edtco`

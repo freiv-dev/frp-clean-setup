@@ -70,3 +70,10 @@
 * `BIND_PORT` — TCP-порт `frps` (по умолчанию `2083`).
 * `QUIC_BIND_PORT` — UDP-порт QUIC для `frps` (по умолчанию `443`).
 * `AUTH_TOKEN` — задать свой токен вместо автогенерации на Gateway.
+
+## Поддержка
+
+Если эти скрипты сэкономили вам вечер на настройке, проект можно поддержать:
+
+* **TON / USDT (сеть TON):** `UQCSeJuuv2aB3n6MWZhC9USzPZbLnbyqAfcpXCulJegTFqCB`
+* **USDT (TRC20):** `TDdCBzxCBJFmnPZuTbLb5CJ3TVop6edtco`
