@@ -1,79 +1,50 @@
 # frp-clean-setup
 
-[English](README.md) | Русский
+[English](README.md) | **Русский**
 
-**Развёртывание связки Gateway (`Nginx stream` + `frps`) и Worker (автопроверка сервисов + `frpc`) с нуля на двух чистых серверах Debian / Ubuntu.**
+**Один интерактивный Bash-скрипт** (`setup.sh`) для тех, кто хочет поднять **приватный VPN-сервис для себя и близких** на **маломощных VPS** (Debian/Ubuntu) — без тяжёлого Docker-стека и ручной правки конфигов.
 
-В отличие от `frp-easy` (который рассчитан на уже настроенную инфраструктуру), этот набор скриптов сам:
-1. На входном сервере (**Gateway**) ставит `nginx` + `libnginx-mod-stream`, настраивает базовый L4 SNI-роутинг (`stream` + `ssl_preread`) и поднимает `frps`.
-2. На зарубежном сервере (**Worker**) проверяет наличие `3x-ui`, контейнеров `amnezia-*` / `signal*`, при их отсутствии предлагает установить **3x-ui**, а затем настраивает `frpc` и выдаёт готовый фрагмент для вставки в `nginx.conf` на Gateway.
+Запускается на **Worker VPS**: сам подключается к **Gateway VPS по SSH**, настраивает обе стороны, масштабируется на несколько воркеров и общается на **русском или английском** (`--lang ru|en`).
 
-## Что понадобится
+---
 
-* Два чистых VPS на **Debian / Ubuntu** с root-доступом:
-  * **Gateway** — входной сервер (например, в РФ), куда будут подключаться клиенты.
-  * **Worker** — выходной сервер с вашими сервисами (или чистый — скрипт предложит поставить `3x-ui`).
-* Открытые входящие порты на **Gateway**: `443/tcp` (Nginx SNI), `443/udp` (QUIC от Worker), `2083/tcp` (запасной TCP от Worker).
+## Как это работает
 
-## Шаг 1. Настройка Gateway (входного сервера)
+    [ Клиенты ] ---> [ Gateway VPS: frps (0.0.0.0) ] ---(QUIC/TCP)---> [ Worker VPS: frpc + VPN ]
+                          (Nginx на 443 ставится только
+                           при добавлении домена)
 
-Зайдите по SSH на **Gateway** и выполните:
+* **Без лишнего Nginx:** AmneziaWG (UDP) и сервисы без домена работают напрямую через `frps` (`proxyBindAddr = "0.0.0.0"`).
+* **Роутинг по домену по требованию:** Nginx (`stream`) ставится и настраивается сам **только** тогда, когда вы вводите домен для разделения порта `443/tcp`.
+* **Масштабирование из коробки:** при запуске на 2-м и 3-м Worker скрипт видит уже работающий `frps` на Gateway, сам подбирает свободный порт и дописывает только новый туннель.
 
-    curl -fsSL https://raw.githubusercontent.com/freiv-dev/frp-clean-setup/main/setup-gateway.sh -o setup-gateway.sh
-    chmod +x setup-gateway.sh
-    sudo ./setup-gateway.sh
+---
 
-Что сделает скрипт:
-* Установит `nginx`, `libnginx-mod-stream`, `curl`, `tar`, `openssl`, `ufw`.
-* Добавит в `/etc/nginx/nginx.conf` базовый блок `stream` с `ssl_preread on` на `0.0.0.0:443` (предварительно создаст `.bak`-копию и откатит её при ошибке `nginx -t`).
-* Скачает и установит **`frps v0.72.0`** с конфигом `/etc/frp/frps.toml` (`bindPort = 2083`, `quicBindPort = 443`, `proxyBindAddr = "127.0.0.1"`).
-* Запустит службу `frps.service` и откроет нужные порты в `ufw` (если фаервол активен).
+## Быстрый старт
 
-В конце скрипт выведет **`auth.token`** — сохраните его, он понадобится на следующем шаге.
+> **Важно:** скрипт рассчитан на установку на **чистые серверы Debian/Ubuntu** (хотя на Worker умеет определять уже стоящие `3x-ui`, `amnezia-*` и `signal*`).
 
-## Шаг 2. Настройка Worker (выходного сервера)
+На **Worker VPS**:
 
-Зайдите по SSH на **Worker** и выполните:
+    curl -fsSL https://raw.githubusercontent.com/freiv-dev/frp-clean-setup/main/setup.sh -o setup.sh
+    chmod +x setup.sh
+    sudo ./setup.sh
 
-    curl -fsSL https://raw.githubusercontent.com/freiv-dev/frp-clean-setup/main/setup-worker.sh -o setup-worker.sh
-    chmod +x setup-worker.sh
-    sudo ./setup-worker.sh
+*(Можно сразу передать `--lang ru` или `--lang en`, чтобы пропустить выбор языка.)*
 
-Что сделает скрипт:
-1. Проверит установленные сервисы (`x-ui.service`, Docker-контейнеры `amnezia-*` и `signal*`).
-2. Если ничего не найдено — предложит установить **3x-ui** (`MHSanaei/3x-ui`) либо пропустить и пробросить порт вручную.
-3. Установит **`frpc v0.72.0`**, запросит IP/домен Gateway, `auth.token` и транспорт (`QUIC 443/udp` или `TCP 2083/tcp`).
-4. Добавит нужный блок `[[proxies]]` в `/etc/frp/frpc.toml`, проверит конфиг командой `frpc verify` и запустит `frpc.service`.
-5. Выведет готовую шпаргалку для вставки в `/etc/nginx/nginx.conf` на **Gateway**.
+---
 
-Чтобы добавить ещё один прокси на том же Worker, просто запустите `sudo ./setup-worker.sh` повторно.
+## После установки (не забудьте)
 
-## Шаг 3. Подключение маршрута в Nginx на Gateway
+1. **Обновите ключи / конфиги клиентов:** в настройках AmneziaWG или VPN-ключей замените **IP/порт Worker** на **IP Gateway и выданный `remotePort`** (скрипт покажет их в конце работы).
+2. **Если указали домен:** направьте **A-запись домена** на **IP вашего Gateway**.
 
-Вставьте блок, который вывел `setup-worker.sh`, в секцию `stream { ... }` файла `/etc/nginx/nginx.conf` на **Gateway**, затем выполните:
+---
 
-    sudo nginx -t && sudo systemctl reload nginx
+## Мониторинг и автовосстановление
 
-## Полезные команды
+После запуска туннелей можно добавить лёгкие сторожа и Telegram-алерты (двойной контроль изнутри и снаружи + failover для Cloudflare WARP) через **[vps-sentry (TunnelGuard)](https://github.com/freiv-dev/vps-sentry/blob/main/README.ru.md)**.
 
-    # Статус и логи на Gateway
-    systemctl status frps nginx
-    journalctl -u frps -n 30 --no-pager
+## Лицензия
 
-    # Статус и логи на Worker
-    systemctl status frpc
-    journalctl -u frpc -n 30 --no-pager
-
-## Переменные окружения (опционально)
-
-* `FRP_VERSION` — версия frp (по умолчанию `0.72.0`).
-* `BIND_PORT` — TCP-порт `frps` (по умолчанию `2083`).
-* `QUIC_BIND_PORT` — UDP-порт QUIC для `frps` (по умолчанию `443`).
-* `AUTH_TOKEN` — задать свой токен вместо автогенерации на Gateway.
-
-## Поддержка
-
-Если эти скрипты сэкономили вам вечер на настройке, проект можно поддержать:
-
-* **TON / USDT (сеть TON):** `UQCSeJuuv2aB3n6MWZhC9USzPZbLnbyqAfcpXCulJegTFqCB`
-* **USDT (TRC20):** `TDdCBzxCBJFmnPZuTbLb5CJ3TVop6edtco`
+MIT

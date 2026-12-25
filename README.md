@@ -1,79 +1,50 @@
 # frp-clean-setup
 
-English | [Русский](README.ru.md)
+**English** | [Русский](README.ru.md)
 
-**Clean from-scratch deployment of a Gateway (`Nginx stream` + `frps`) and Worker (service auto-detection + `frpc`) on two fresh Debian / Ubuntu servers.**
+A **single interactive Bash script** (`setup.sh`) for people who want to run a **private VPN cascade for themselves, family, or a small group** on **low-power VPS servers** (Debian/Ubuntu) — with zero Docker bloat and no manual config editing.
 
-Unlike `frp-easy` (which targets existing infrastructure), this toolset is designed to bootstrap everything from scratch on two clean VPS instances:
-1. On the entry server (**Gateway**), `setup-gateway.sh` installs `nginx` + `libnginx-mod-stream`, creates a basic L4 SNI routing block (`stream` + `ssl_preread`), and sets up `frps`.
-2. On the exit server (**Worker**), `setup-worker.sh` checks for existing services (`3x-ui`, `amnezia-*` / `signal*` Docker containers), offers to install **3x-ui** if nothing is found, configures `frpc`, and prints a ready-to-paste snippet for `nginx.conf` on the Gateway.
+Run it on your **Worker VPS**: it connects to your **Gateway VPS over SSH**, configures both sides automatically, scales to multiple workers, and supports **English & Russian** (`--lang en|ru`).
 
-## Prerequisites
+---
 
-* Two fresh **Debian / Ubuntu** VPS instances with root access:
-  * **Gateway** — entry server accepting client connections.
-  * **Worker** — exit server hosting your services (or a clean one — the script can install `3x-ui`).
-* Open inbound ports on **Gateway**: `443/tcp` (Nginx SNI), `443/udp` (QUIC from Worker), `2083/tcp` (TCP fallback from Worker).
+## How It Works
 
-## Step 1. Set up the Gateway
+    [ Clients ] ---> [ Gateway VPS: frps (0.0.0.0) ] ---(QUIC/TCP)---> [ Worker VPS: frpc + VPN ]
+                          (optional Nginx on 443 only
+                           when you add a domain)
 
-SSH into your **Gateway** server and run:
+* **No unnecessary Nginx:** AmneziaWG (UDP) and single services without a domain work directly through `frps` (`proxyBindAddr = "0.0.0.0"`).
+* **On-demand domain routing:** Nginx (`stream`) is installed and configured automatically **only** when you add a domain to share port `443/tcp`.
+* **Built-in scaling:** Running `setup.sh` on a 2nd or 3rd Worker detects the existing `frps` on the Gateway, picks a free port, and adds only the new tunnel.
 
-    curl -fsSL https://raw.githubusercontent.com/freiv-dev/frp-clean-setup/main/setup-gateway.sh -o setup-gateway.sh
-    chmod +x setup-gateway.sh
-    sudo ./setup-gateway.sh
+---
 
-What the script does:
-* Installs `nginx`, `libnginx-mod-stream`, `curl`, `tar`, `openssl`, and `ufw`.
-* Appends a base `stream` block with `ssl_preread on` on `0.0.0.0:443` to `/etc/nginx/nginx.conf` (creates a `.bak` backup and automatically rolls back if `nginx -t` fails).
-* Downloads and installs **`frps v0.72.0`** with `/etc/frp/frps.toml` (`bindPort = 2083`, `quicBindPort = 443`, `proxyBindAddr = "127.0.0.1"`).
-* Enables and starts `frps.service` and opens required ports in `ufw` (if active).
+## Quick Start
 
-Save the generated **`auth.token`** printed at the end — you will need it for Step 2.
+> **Note:** Intended for **fresh Debian/Ubuntu VPS servers** (though it can also detect existing `3x-ui`, `amnezia-*`, and `signal*` services on a Worker).
 
-## Step 2. Set up the Worker
+On your **Worker VPS**:
 
-SSH into your **Worker** server and run:
+    curl -fsSL https://raw.githubusercontent.com/freiv-dev/frp-clean-setup/main/setup.sh -o setup.sh
+    chmod +x setup.sh
+    sudo ./setup.sh
 
-    curl -fsSL https://raw.githubusercontent.com/freiv-dev/frp-clean-setup/main/setup-worker.sh -o setup-worker.sh
-    chmod +x setup-worker.sh
-    sudo ./setup-worker.sh
+*(You can pass `--lang en` or `--lang ru` to skip the language prompt.)*
 
-What the script does:
-1. Scans for installed services (`x-ui.service`, Docker containers `amnezia-*` and `signal*`).
-2. If nothing is detected, offers to install **3x-ui** (`MHSanaei/3x-ui`) or skip and forward a port manually.
-3. Installs **`frpc v0.72.0`**, prompts for Gateway IP/domain, `auth.token`, and transport (`QUIC 443/udp` or `TCP 2083/tcp`).
-4. Appends the `[[proxies]]` block to `/etc/frp/frpc.toml`, runs `frpc verify`, and starts `frpc.service`.
-5. Prints a ready-to-paste snippet for `/etc/nginx/nginx.conf` on the **Gateway**.
+---
 
-To add another proxy on the same Worker, simply run `sudo ./setup-worker.sh` again.
+## After Setup (Important)
 
-## Step 3. Add the route to Nginx on the Gateway
+1. **Update client configs / keys:** In your AmneziaWG config or VPN keys, replace the **Worker's IP/port** with the **Gateway's IP and assigned `remotePort`** shown at the end of the script.
+2. **If you used a domain:** Point your domain's **DNS A-record** to the **Gateway IP** before connecting.
 
-Paste the snippet printed by `setup-worker.sh` into the `stream { ... }` section of `/etc/nginx/nginx.conf` on the **Gateway**, then run:
+---
 
-    sudo nginx -t && sudo systemctl reload nginx
+## Monitoring & Self-Healing
 
-## Useful commands
+Once your tunnels are running, add lightweight monitoring and Telegram alerts (with inside + outside checks and Cloudflare WARP failover) using **[vps-sentry (TunnelGuard)](https://github.com/freiv-dev/vps-sentry)**.
 
-    # Status and logs on Gateway
-    systemctl status frps nginx
-    journalctl -u frps -n 30 --no-pager
+## License
 
-    # Status and logs on Worker
-    systemctl status frpc
-    journalctl -u frpc -n 30 --no-pager
-
-## Environment variables (optional)
-
-* `FRP_VERSION` — frp version (default: `0.72.0`).
-* `BIND_PORT` — `frps` TCP port (default: `2083`).
-* `QUIC_BIND_PORT` — `frps` QUIC UDP port (default: `443`).
-* `AUTH_TOKEN` — custom auth token instead of auto-generation on Gateway.
-
-## Support
-
-If these scripts saved you an evening of debugging, you can support the project:
-
-* **TON / USDT (TON network):** `UQCSeJuuv2aB3n6MWZhC9USzPZbLnbyqAfcpXCulJegTFqCB`
-* **USDT (TRC20):** `TDdCBzxCBJFmnPZuTbLb5CJ3TVop6edtco`
+MIT
